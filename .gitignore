@@ -1,0 +1,13 @@
+node_modules
+npm-debug.log*
+*.log
+.yarn
+.pnpm-store
+.env
+.env.*
+!.env.example
+.next
+dist
+coverage
+*.tsbuildinfo
+apps/api/uploads

@@ -1,0 +1,441 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BoardRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ActivityType {
+  BOARD_CREATED
+  BOARD_UPDATED
+  BOARD_DELETED
+  MEMBER_INVITED
+  MEMBER_ROLE_CHANGED
+  MEMBER_REMOVED
+  LIST_CREATED
+  LIST_UPDATED
+  LIST_DELETED
+  LIST_REORDERED
+  CARD_CREATED
+  CARD_UPDATED
+  CARD_DELETED
+  CARD_MOVED
+  CARD_ASSIGNED
+  CARD_UNASSIGNED
+  LABEL_CREATED
+  LABEL_ATTACHED
+  LABEL_DETACHED
+  CHECKLIST_CREATED
+  CHECKLIST_UPDATED
+  CHECKLIST_DELETED
+  CHECKLIST_ITEM_CREATED
+  CHECKLIST_ITEM_UPDATED
+  CHECKLIST_ITEM_DELETED
+  DUE_DATE_UPDATED
+  CARD_NOTE_ADDED
+}
+
+enum NoteSource {
+  FLOWBOARD
+  GITHUB
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  TEAM
+}
+
+enum SubscriptionStatus {
+  INACTIVE
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum ThemePreference {
+  LIGHT
+  DARK
+}
+
+enum LicenseProduct {
+  TEAM_SELF_HOSTED
+}
+
+enum LicenseBillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum LicenseStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+model User {
+  id                           String              @id @default(cuid())
+  name                         String
+  email                        String              @unique
+  passwordHash                 String
+  emailVerifiedAt              DateTime?
+  githubId                     String?             @unique
+  githubUsername               String?
+  githubAccessToken            String?
+  avatarUrl                    String?
+  themePreference              ThemePreference     @default(LIGHT)
+  subscriptionPlan             SubscriptionPlan    @default(FREE)
+  subscriptionStatus           SubscriptionStatus  @default(INACTIVE)
+  subscriptionCurrentPeriodEnd DateTime?
+  subscriptionCancelAtPeriodEnd Boolean           @default(false)
+  stripeCustomerId             String?             @unique
+  stripeSubscriptionId         String?             @unique
+  createdAt                    DateTime            @default(now())
+  updatedAt                    DateTime            @updatedAt
+  sessions                     Session[]
+  emailVerificationTokens      EmailVerificationToken[]
+  memberships                  BoardMember[]       @relation("MembershipUser")
+  sentInvites                  BoardMember[]       @relation("BoardInviteSender")
+  ownedBoards                  Board[]             @relation("BoardOwner")
+  workspaces                   Workspace[]         @relation("WorkspaceOwner")
+  cardAssignments              CardAssignee[]
+  createdCards                 Card[]              @relation("CardCreator")
+  cardNotes                    CardNote[]
+  noteMentions                 CardNoteMention[]
+  licenses                     License[]           @relation("LicenseOwner")
+  activities                   Activity[]          @relation("ActivityActor")
+  notifications                Notification[]
+}
+
+model Workspace {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  ownerId     String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  owner       User      @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  boards      Board[]
+
+  @@index([ownerId, updatedAt])
+}
+
+model EmailVerificationToken {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consumedAt])
+  @@index([expiresAt])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  refreshTokenHash String
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Board {
+  id           String         @id @default(cuid())
+  title        String
+  description  String?
+  coverId      String?
+  coverImageUrl String?
+  githubEnabled Boolean       @default(false)
+  githubRepository String?
+  githubOpenListId String?
+  githubClosedListId String?
+  workspaceId  String
+  ownerId      String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  workspace    Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner        User           @relation("BoardOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members      BoardMember[]
+  customRoles  BoardCustomRole[]
+  lists        BoardList[]
+  labels       Label[]
+  attachments  CardAttachment[]
+  activities   Activity[]
+  notifications Notification[]
+
+  @@index([workspaceId, updatedAt])
+}
+
+model BoardMember {
+  boardId      String
+  userId       String
+  role         BoardRole      @default(MEMBER)
+  customRoleId String?
+  invitedById  String?
+  createdAt    DateTime       @default(now())
+  board        Board          @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user         User           @relation("MembershipUser", fields: [userId], references: [id], onDelete: Cascade)
+  customRole   BoardCustomRole? @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  invitedBy    User?          @relation("BoardInviteSender", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@id([boardId, userId])
+  @@index([userId])
+  @@index([customRoleId])
+}
+
+model BoardCustomRole {
+  id                     String     @id @default(cuid())
+  boardId                String
+  name                   String
+  baseRole               BoardRole   @default(MEMBER)
+  canManageBoardSettings Boolean     @default(false)
+  canManageMembers       Boolean     @default(false)
+  canManageRoles         Boolean     @default(false)
+  canManageLists         Boolean     @default(false)
+  canManageCards         Boolean     @default(false)
+  canManageLabels        Boolean     @default(false)
+  canManageGithub        Boolean     @default(false)
+  canDeleteBoard         Boolean     @default(false)
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+  board                  Board       @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  members                BoardMember[]
+
+  @@unique([boardId, name])
+  @@index([boardId])
+}
+
+model BoardList {
+  id          String      @id @default(cuid())
+  boardId     String
+  title       String
+  position    Float
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  board       Board       @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards       Card[]
+  activities  Activity[]
+
+  @@index([boardId, position])
+}
+
+model Card {
+  id           String          @id @default(cuid())
+  listId        String
+  title         String
+  description   String?
+  githubIssueId String?        @unique
+  githubIssueNumber Int?
+  githubIssueUrl String?
+  dueDate       DateTime?
+  position      Float
+  createdById   String
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  list          BoardList       @relation(fields: [listId], references: [id], onDelete: Cascade)
+  creator       User            @relation("CardCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignees     CardAssignee[]
+  labels        CardLabel[]
+  checklists    Checklist[]
+  notes         CardNote[]
+  attachments   CardAttachment[]
+  activities    Activity[]
+
+  @@index([listId, position])
+}
+
+model CardAttachment {
+  id         String    @id @default(cuid())
+  cardId     String
+  boardId    String
+  createdById String
+  fileName   String
+  mimeType   String
+  sizeBytes  BigInt
+  storageKey String    @unique
+  createdAt  DateTime  @default(now())
+  card       Card      @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  board      Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([cardId, createdAt])
+  @@index([boardId, createdAt])
+}
+
+model CardNote {
+  id         String    @id @default(cuid())
+  cardId      String
+  authorId    String
+  content     String
+  source      NoteSource @default(FLOWBOARD)
+  githubCommentId String? @unique
+  githubCommentUrl String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  card        Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  mentions    CardNoteMention[]
+
+  @@index([cardId, createdAt])
+}
+
+model CardNoteMention {
+  noteId     String
+  userId     String
+  createdAt  DateTime @default(now())
+  note       CardNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, userId])
+  @@index([userId])
+}
+
+model CardAssignee {
+  cardId      String
+  userId      String
+  assignedAt  DateTime    @default(now())
+  card        Card        @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, userId])
+  @@index([userId])
+}
+
+model Label {
+  id          String      @id @default(cuid())
+  boardId     String
+  name        String
+  color       String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  board       Board       @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards       CardLabel[]
+
+  @@unique([boardId, name])
+}
+
+model CardLabel {
+  cardId      String
+  labelId     String
+  card        Card        @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  label       Label       @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, labelId])
+  @@index([labelId])
+}
+
+model Checklist {
+  id          String          @id @default(cuid())
+  cardId       String
+  title        String
+  position     Float
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  card         Card            @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  items        ChecklistItem[]
+
+  @@index([cardId, position])
+}
+
+model ChecklistItem {
+  id           String      @id @default(cuid())
+  checklistId  String
+  title        String
+  completed    Boolean     @default(false)
+  position     Float
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  checklist    Checklist   @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+
+  @@index([checklistId, position])
+}
+
+model Activity {
+  id         String        @id @default(cuid())
+  boardId    String
+  actorId    String?
+  listId     String?
+  cardId     String?
+  type       ActivityType
+  message    String
+  metadata   Json?
+  createdAt  DateTime      @default(now())
+  board      Board         @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  actor      User?         @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  list       BoardList?    @relation(fields: [listId], references: [id], onDelete: SetNull)
+  card       Card?         @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([boardId, createdAt])
+}
+
+model Notification {
+  id         String      @id @default(cuid())
+  userId     String
+  boardId    String?
+  activityId String?
+  message    String
+  readAt     DateTime?
+  createdAt  DateTime    @default(now())
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  board      Board?      @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  activity   Activity?   @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model License {
+  id             String             @id @default(cuid())
+  ownerId        String
+  product        LicenseProduct     @default(TEAM_SELF_HOSTED)
+  billingCycle   LicenseBillingCycle
+  status         LicenseStatus      @default(ACTIVE)
+  label          String
+  companyName    String?
+  contactEmail   String?
+  seats          Int?
+  notes          String?
+  licenseKeyHash String             @unique
+  keyPreview     String
+  issuedAt       DateTime           @default(now())
+  expiresAt      DateTime
+  lastValidatedAt DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  owner          User               @relation("LicenseOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  activations    LicenseActivation[]
+
+  @@index([ownerId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model LicenseActivation {
+  id              String   @id @default(cuid())
+  licenseId       String
+  instanceName    String
+  hostname        String
+  fingerprint     String
+  activatedAt     DateTime @default(now())
+  lastValidatedAt DateTime @default(now())
+  createdAt       DateTime @default(now())
+  license         License  @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+
+  @@unique([licenseId, fingerprint])
+  @@index([licenseId, lastValidatedAt])
+}

@@ -1,0 +1,25 @@
+{
+  "name": "trello-clone-saas",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently --names api,web --prefix-colors blue,green --kill-others-on-fail \"npm run dev --workspace @trello/api\" \"npm run dev --workspace @trello/web\"",
+    "build": "concurrently --names api,web --prefix-colors blue,green --kill-others-on-fail --success all \"npm run build --workspace @trello/api\" \"npm run build --workspace @trello/web\"",
+    "start": "concurrently --names api,web --prefix-colors blue,green --kill-others-on-fail \"npm run start --workspace @trello/api\" \"npm run start --workspace @trello/web\"",
+    "lint": "concurrently --names api,web --prefix-colors blue,green --kill-others-on-fail --success all \"npm run lint --workspace @trello/api\" \"npm run lint --workspace @trello/web\"",
+    "clean": "node scripts/clean.mjs",
+    "format": "concurrently --names api,web --prefix-colors blue,green --kill-others-on-fail --success all \"npm run format --workspace @trello/api\" \"npm run format --workspace @trello/web\"",
+    "db:generate": "npm run prisma:generate --workspace @trello/api",
+    "db:migrate": "npm --workspace @trello/api run prisma:migrate --",
+    "db:deploy": "npm --workspace @trello/api exec prisma migrate deploy",
+    "db:migrate:init": "npm --workspace @trello/api run prisma:migrate -- --name init",
+    "db:seed": "npm run seed --workspace @trello/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "esbuild": "^0.27.3"
+  }
+}
